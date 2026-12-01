@@ -22,7 +22,7 @@ Target: the absolute log return `|log(P[t+h] / P[t])|` for h = 1, 5 and 20.
 - **What the professor asked for:** take a recent paper and improve on it, using price data only (no news) as the first step.
 - **What we add:**
     1. We test the paper on a new market, the **Egyptian EGX30**. It is an emerging market with a ±20% daily price limit and messy public data.
-    2. We compare it against **16 models**, not just the paper's set.
+    2. We compare it against **16 models**, not just the paper's set, under two scores (MAE and RMSE).
     3. We add **adaptive conformal ranges** (Gibbs & Candès, 2021). They keep 90% coverage when the market changes, where standard ranges fall below 90%.
     4. We build an **automatic cleaning step** for the errors in free EGX data.
 
@@ -76,33 +76,35 @@ Free EGX data contains errors that would corrupt every model. The cleaner (`clea
 
 ## 5. Results
 
-### Accuracy (lower rank is better; ranks averaged over 27–28 stocks)
+> **Corrected 1 December 2026.** An earlier version of this report said TTM + Log-HAR won at every horizon. That came from two bugs: TTM forecast about half the real level, and MAE (the only score used) rewards forecasts that sit low. Both are fixed: TTM's level is set on pre-2022 data, Log-HAR now follows the paper, every forecast has a floor and cap, and models are ranked under MAE and RMSE.
 
-| Horizon | Best model | Average rank | Stocks where it is significantly better than HAR | Stocks where it is significantly worse | Second best |
-|---|---|---|---|---|---|
-| 1 day | **TTM + Log-HAR** | **1.44** | **14 / 27** | 0 | HAR (4.21) |
-| 5 days | **TTM + Log-HAR** | **1.59** | **17 / 27** | 1 | HAR (6.43) |
-| 20 days | **TTM + Log-HAR** | **4.41** | 8 / 27 | 2 | EGARCH (5.21) |
+### Accuracy (rank 1 is best; ranks averaged over 27–28 stocks)
 
-TTM runs on 27 stocks. RMDA listed in 2019 and doesn't have the 512 days of history TTM needs.
+| Horizon | Best under MAE | Best under RMSE | TTM + Log-HAR rank (MAE / RMSE) | Bias of TTM + Log-HAR |
+|---|---|---|---|---|
+| 1 day | **HAR** (2.96) | **HAR-X** (4.54) | 11.3 / 12.4 | 1.04 |
+| 5 days | **HAR** (5.68) | **HAR** (5.11) | 9.1 / 9.1 | 1.04 |
+| 20 days | **EGARCH** (4.79) | **EGARCH** (5.18) | 8.3 / 7.7 | 1.04 |
+
+Bias is mean forecast divided by mean actual move; 1.00 is the right level. All forecasts are positive, and no model sits at the floor or cap more than 5% of the time.
 
 ### Range reliability (target: 90%)
 
 | Horizon | Standard conformal range | **Adaptive conformal range** |
 |---|---|---|
-| 1 day | 85.4% | **90.0%** |
-| 5 days | 86.0% | **90.2%** |
-| 20 days | 85.1% | **90.0%** |
+| 1 day | 85.0–85.3% | **90.0–90.1%** |
+| 5 days | 84.4–85.3% | **90.1–90.3%** |
+| 20 days | 79.8–83.7% | **89.8–90.0%** |
 
 ### Key findings
 
-1. **The paper's method holds up in Egypt.** TTM + Log-HAR is the best model at every horizon and significantly beats HAR on half or more of the EGX30 stocks at 1 and 5 days.
-2. **The AI model alone is not enough.** TTM by itself ranks near the bottom. It only works when combined with the classic model.
-3. **Adding more inputs does not help.** Volume and overnight gaps (HAR-X) make forecasts worse.
-4. **GARCH models catch up at 20 days.** EGARCH comes second at the monthly horizon.
-5. **Our contribution:** adaptive ranges keep their promised 90% coverage. Standard ranges miss it by about 5 points, so they understate risk.
+1. **The paper's combination does not carry over to Egypt.** Once TTM forecasts at the right level, TTM + Log-HAR is significantly worse than HAR on most stocks at 1 day, and the classic models lead at every horizon.
+2. **Simple HAR is very hard to beat at 1–5 days**, as the "HARd to Beat" literature finds. At 20 days, EGARCH leads under both losses.
+3. **The choice of score matters.** MAE rewards forecasts near the median move and RMSE near the mean. We now report both, and a model only "wins" when both agree.
+4. **Our contribution still holds:** adaptive ranges keep their promised 90% coverage. Standard ranges fall to about 80–85%, so they understate risk.
+5. **TTM caveat:** its pretraining data may overlap the 2022+ test years, so even these TTM scores may be flattered.
 
-> **One-line summary:** On 27 EGX30 stocks, the TTM + Log-HAR method from Brini (2026) significantly beats the HAR baseline on 14 stocks at 1 day and 17 at 5 days. Our adaptive ranges keep 90% coverage where standard ranges drop to about 85%.
+> **One-line summary:** On 28 EGX30 stocks, the classic models (HAR at 1–5 days, EGARCH at 20 days) beat the TTM + Log-HAR method from Brini (2026) once its level bias is fixed, and our adaptive ranges keep 90% coverage where standard ranges drop to 80–85%.
 
 ## 6. What was built
 

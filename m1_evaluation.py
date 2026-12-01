@@ -10,8 +10,10 @@ import pandas as pd
 ALPHA = 0.10
 GAMMA = 0.005
 SUMMARY_COLUMNS = [
-    "horizon", "model", "avg_mae_rank", "n_tickers", "mean_MAE",
-    "significant_wins_vs_har", "significant_losses_vs_har",
+    "horizon", "model", "avg_mae_rank", "avg_rmse_rank", "n_tickers", "mean_MAE", "mean_RMSE",
+    "mean_bias", "significant_wins_vs_har", "significant_losses_vs_har",
+    "significant_wins_mse_vs_har", "significant_losses_mse_vs_har",
+    "mean_floor_share", "mean_cap_share", "mean_lo_zero_share",
 ]
 
 
@@ -66,6 +68,21 @@ def conformal_radius(scores: np.ndarray) -> float:
     return conformal_quantile(np.sort(scores), ALPHA)
 
 
+def asymmetric_offsets(signed_residuals: np.ndarray) -> tuple[float, float]:
+    """Split-conformal lower/upper offsets from signed residuals (actual - point).
+
+    The target is an absolute move, so errors are skewed: a symmetric radius
+    pushes most lower bounds below zero. Using the alpha/2 tails separately
+    keeps 90% coverage while giving an informative lower bound.
+    """
+    if len(signed_residuals) < 19:
+        raise ValueError("Asymmetric 90% conformal ranges need at least 19 calibration rows.")
+    ordered = np.sort(signed_residuals)
+    upper = conformal_quantile(ordered, ALPHA / 2)
+    lower = -conformal_quantile(np.sort(-signed_residuals), ALPHA / 2)
+    return lower, upper
+
+
 def adaptive_ranges(forecasts: pd.DataFrame, scores: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Use the issued interval's error once its target close has arrived."""
     pending = deque()
@@ -110,19 +127,32 @@ def dm_test(loss_difference: np.ndarray, horizon: int) -> tuple[float, float]:
 
 
 def summarize_results(metrics: pd.DataFrame) -> pd.DataFrame:
-    ranks = metrics.groupby(["ticker", "horizon"])["MAE"].rank(method="average")
+    """Rank models per ticker under MAE and RMSE and count DM wins under each loss.
+
+    MAE is minimised by the median and RMSE by the mean of the absolute move.
+    A forecast biased low can win on MAE and lose on RMSE, so both are reported.
+    """
+    group = metrics.groupby(["ticker", "horizon"])
     significant = metrics["dm_pvalue_vs_har"].lt(0.05)
+    significant_mse = metrics["dm_pvalue_mse_vs_har"].lt(0.05)
     return (
         metrics.assign(
-            rank=ranks,
+            rank=group["MAE"].rank(method="average"),
+            rmse_rank=group["RMSE"].rank(method="average"),
             win=significant & metrics["dm_stat"].lt(0),
             loss=significant & metrics["dm_stat"].gt(0),
+            win_mse=significant_mse & metrics["dm_stat_mse"].lt(0),
+            loss_mse=significant_mse & metrics["dm_stat_mse"].gt(0),
         )
         .groupby(["horizon", "model"], as_index=False)
         .agg(
-            avg_mae_rank=("rank", "mean"), n_tickers=("ticker", "nunique"),
-            mean_MAE=("MAE", "mean"), significant_wins_vs_har=("win", "sum"),
-            significant_losses_vs_har=("loss", "sum"),
+            avg_mae_rank=("rank", "mean"), avg_rmse_rank=("rmse_rank", "mean"),
+            n_tickers=("ticker", "nunique"), mean_MAE=("MAE", "mean"), mean_RMSE=("RMSE", "mean"),
+            mean_bias=("bias", "mean"),
+            significant_wins_vs_har=("win", "sum"), significant_losses_vs_har=("loss", "sum"),
+            significant_wins_mse_vs_har=("win_mse", "sum"), significant_losses_mse_vs_har=("loss_mse", "sum"),
+            mean_floor_share=("floor_share", "mean"), mean_cap_share=("cap_share", "mean"),
+            mean_lo_zero_share=("lo_zero_share", "mean"),
         )
         .sort_values(["horizon", "avg_mae_rank", "mean_MAE", "model"], ignore_index=True)
         .reindex(columns=SUMMARY_COLUMNS)

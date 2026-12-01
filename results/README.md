@@ -1,72 +1,72 @@
 # M1 results
 
 The backtest forecasts absolute cleaned-close log returns for 1, 5, and 20 retained sessions.
-Average MAE rank gives each ticker equal weight within a horizon. Rank 1 is best.
-Diebold–Mariano counts use paired absolute errors, a two-sided 5% threshold, and Newey–West variance with h−1 lags. The p-values are unadjusted for multiple comparisons.
+Models are ranked per ticker under two losses. MAE is minimised by the median move and RMSE by the mean move, so a forecast that sits low can win on MAE and lose on RMSE. Rank 1 is best.
+Diebold–Mariano counts compare each model with HAR on absolute and on squared errors, with a two-sided 5% threshold and Newey–West variance with h−1 lags. The p-values are unadjusted for multiple comparisons. Bias is mean forecast divided by mean actual move (1.00 = right level).
+
+Every point forecast is kept between a causal floor (10% of the trailing 22-session mean move, times sqrt(h)) and cap (largest h-session move in the past 1,000 sessions). Floor and cap shares above 5% are flagged below.
+
+> **TTM caveat.** TTM r2 is pretrained by IBM on public time series and its pretraining data may overlap the 2022+ test years (Brini 2026 uses a 2024-01-01 contamination split), so its test scores may be flattered. TTM reads 512 sessions of context, and its level is rescaled on pre-2022 calibration rows because it forecasts log moves.
 
 ## Model rankings
 
-| Sessions | Model | Avg. MAE rank | Mean MAE | Tickers | Significant wins vs HAR | Significant losses vs HAR |
-|---:|---|---:|---:|---:|---:|---:|
-| 1 | TTM+Log-HAR | 1.44 | 1.29% | 27 | 14 | 0 |
-| 1 | HAR | 4.18 | 1.32% | 28 | 0 | 0 |
-| 1 | LHAR | 4.64 | 1.32% | 28 | 0 | 3 |
-| 1 | Log-HAR | 4.89 | 1.33% | 28 | 1 | 3 |
-| 1 | HAR-X | 5.93 | 1.33% | 28 | 0 | 9 |
-| 1 | HAR-RV | 6.86 | 1.33% | 28 | 2 | 9 |
-| 1 | Combo Ridge | 7.57 | 1.35% | 28 | 5 | 11 |
-| 1 | Combo Inv-MSE | 7.89 | 1.34% | 28 | 0 | 19 |
-| 1 | Combo Equal | 8.75 | 1.34% | 28 | 0 | 20 |
-| 1 | HAR-GARCH | 8.79 | 1.35% | 28 | 0 | 17 |
-| 1 | TTM | 10.22 | 1.35% | 27 | 1 | 11 |
-| 1 | HAR-RANGE | 11.46 | 1.38% | 28 | 0 | 18 |
-| 1 | Naive | 12.11 | 1.37% | 28 | 0 | 21 |
-| 1 | EGARCH | 12.50 | 1.39% | 28 | 0 | 26 |
-| 1 | GJR-GARCH | 13.86 | 1.40% | 28 | 0 | 27 |
-| 1 | GARCH | 14.21 | 1.41% | 28 | 0 | 28 |
-| 5 | TTM+Log-HAR | 1.63 | 3.03% | 27 | 17 | 1 |
-| 5 | HAR | 6.46 | 3.15% | 28 | 0 | 0 |
-| 5 | Log-HAR | 6.93 | 3.15% | 28 | 3 | 2 |
-| 5 | Naive | 7.04 | 3.13% | 28 | 5 | 2 |
-| 5 | LHAR | 7.07 | 3.15% | 28 | 1 | 4 |
-| 5 | EGARCH | 7.36 | 3.18% | 28 | 9 | 10 |
-| 5 | Combo Inv-MSE | 7.68 | 3.17% | 28 | 8 | 8 |
-| 5 | Combo Equal | 8.32 | 3.17% | 28 | 8 | 8 |
-| 5 | HAR-RV | 8.75 | 3.18% | 28 | 2 | 7 |
-| 5 | HAR-X | 9.14 | 3.18% | 28 | 0 | 5 |
-| 5 | GJR-GARCH | 9.61 | 3.22% | 28 | 6 | 15 |
-| 5 | GARCH | 9.89 | 3.22% | 28 | 5 | 16 |
-| 5 | TTM | 10.67 | 3.22% | 27 | 2 | 4 |
-| 5 | HAR-RANGE | 11.54 | 3.29% | 28 | 0 | 15 |
-| 5 | Combo Ridge | 11.61 | 3.36% | 28 | 2 | 14 |
-| 5 | HAR-GARCH | 11.64 | 3.29% | 28 | 2 | 17 |
-| 20 | TTM+Log-HAR | 4.33 | 6.38% | 27 | 8 | 2 |
-| 20 | EGARCH | 5.21 | 6.52% | 28 | 7 | 4 |
-| 20 | Log-HAR | 7.14 | 6.67% | 28 | 3 | 1 |
-| 20 | GJR-GARCH | 7.25 | 6.70% | 28 | 7 | 5 |
-| 20 | GARCH | 7.25 | 6.71% | 28 | 8 | 5 |
-| 20 | Combo Inv-MSE | 7.50 | 6.65% | 28 | 7 | 2 |
-| 20 | Naive | 7.96 | 6.56% | 28 | 5 | 2 |
-| 20 | HAR | 8.11 | 6.69% | 28 | 0 | 0 |
-| 20 | Combo Equal | 8.14 | 6.66% | 28 | 7 | 3 |
-| 20 | LHAR | 8.46 | 6.69% | 28 | 2 | 5 |
-| 20 | HAR-RV | 9.00 | 6.73% | 28 | 3 | 2 |
-| 20 | HAR-X | 9.14 | 6.71% | 28 | 0 | 6 |
-| 20 | Combo Ridge | 10.96 | 7.24% | 28 | 1 | 6 |
-| 20 | TTM | 11.15 | 6.88% | 27 | 3 | 6 |
-| 20 | HAR-GARCH | 11.68 | 6.97% | 28 | 2 | 14 |
-| 20 | HAR-RANGE | 12.14 | 6.96% | 28 | 2 | 11 |
+| Sessions | Model | Avg. MAE rank | Avg. RMSE rank | Mean MAE | Bias | Tickers | DM wins/losses vs HAR (abs) | DM wins/losses vs HAR (squared) |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | HAR | 2.96 | 5.00 | 1.32% | 0.94 | 28 | 0/0 | 0/0 |
+| 1 | LHAR | 3.39 | 5.04 | 1.32% | 0.94 | 28 | 0/3 | 0/2 |
+| 1 | HAR-X | 4.68 | 4.54 | 1.33% | 0.95 | 28 | 0/9 | 1/1 |
+| 1 | HAR-RV | 5.75 | 10.11 | 1.33% | 0.93 | 28 | 2/9 | 0/9 |
+| 1 | Combo Ridge | 6.25 | 10.18 | 1.35% | 0.91 | 28 | 5/11 | 0/13 |
+| 1 | Combo Inv-MSE | 6.32 | 4.86 | 1.34% | 0.98 | 28 | 0/19 | 2/2 |
+| 1 | Combo Equal | 7.18 | 5.43 | 1.34% | 0.98 | 28 | 0/20 | 2/2 |
+| 1 | HAR-GARCH | 7.46 | 7.79 | 1.35% | 0.96 | 28 | 0/17 | 0/8 |
+| 1 | Log-HAR | 8.68 | 8.21 | 1.44% | 1.08 | 28 | 1/16 | 6/12 |
+| 1 | HAR-RANGE | 9.96 | 12.93 | 1.38% | 0.99 | 28 | 0/18 | 0/17 |
+| 1 | Naive | 10.61 | 8.89 | 1.37% | 1.00 | 28 | 0/21 | 0/9 |
+| 1 | EGARCH | 11.14 | 6.96 | 1.39% | 1.06 | 28 | 0/26 | 0/6 |
+| 1 | TTM+Log-HAR | 11.33 | 12.37 | 1.43% | 1.04 | 27 | 0/23 | 0/20 |
+| 1 | GJR-GARCH | 12.54 | 9.11 | 1.40% | 1.07 | 28 | 0/27 | 2/10 |
+| 1 | GARCH | 13.04 | 8.96 | 1.41% | 1.08 | 28 | 0/28 | 0/12 |
+| 1 | TTM | 14.52 | 15.52 | 1.48% | 0.99 | 27 | 0/27 | 0/27 |
+| 5 | HAR | 5.68 | 5.11 | 3.15% | 0.98 | 28 | 0/0 | 0/0 |
+| 5 | Naive | 6.18 | 9.11 | 3.13% | 0.92 | 28 | 5/2 | 0/6 |
+| 5 | LHAR | 6.21 | 5.57 | 3.15% | 0.98 | 28 | 1/4 | 1/3 |
+| 5 | EGARCH | 6.43 | 6.46 | 3.18% | 1.00 | 28 | 9/10 | 3/5 |
+| 5 | Combo Inv-MSE | 6.86 | 5.82 | 3.17% | 1.00 | 28 | 8/8 | 3/6 |
+| 5 | Combo Equal | 7.43 | 6.21 | 3.17% | 1.00 | 28 | 8/8 | 3/5 |
+| 5 | HAR-RV | 8.07 | 9.00 | 3.18% | 0.98 | 28 | 2/7 | 1/10 |
+| 5 | HAR-X | 8.39 | 6.25 | 3.18% | 1.00 | 28 | 0/5 | 0/6 |
+| 5 | GJR-GARCH | 8.71 | 9.25 | 3.22% | 1.02 | 28 | 6/15 | 1/8 |
+| 5 | Log-HAR | 8.75 | 6.04 | 3.23% | 1.03 | 28 | 2/10 | 2/3 |
+| 5 | GARCH | 9.00 | 9.50 | 3.22% | 1.02 | 28 | 5/16 | 1/8 |
+| 5 | TTM+Log-HAR | 9.07 | 9.11 | 3.31% | 1.04 | 27 | 7/15 | 1/11 |
+| 5 | Combo Ridge | 10.68 | 11.64 | 3.35% | 0.96 | 28 | 2/13 | 0/16 |
+| 5 | HAR-RANGE | 10.96 | 11.61 | 3.29% | 1.02 | 28 | 1/15 | 0/15 |
+| 5 | HAR-GARCH | 11.07 | 10.93 | 3.29% | 1.03 | 28 | 2/17 | 0/14 |
+| 5 | TTM | 12.15 | 14.11 | 3.54% | 1.05 | 27 | 0/16 | 0/20 |
+| 20 | EGARCH | 4.79 | 5.18 | 6.52% | 0.96 | 28 | 7/4 | 8/0 |
+| 20 | GARCH | 6.96 | 6.46 | 6.71% | 1.01 | 28 | 7/5 | 8/3 |
+| 20 | GJR-GARCH | 7.04 | 6.82 | 6.70% | 1.01 | 28 | 7/5 | 8/3 |
+| 20 | Combo Inv-MSE | 7.18 | 5.50 | 6.65% | 0.98 | 28 | 7/2 | 5/1 |
+| 20 | Naive | 7.54 | 10.89 | 6.56% | 0.88 | 28 | 5/2 | 0/6 |
+| 20 | Log-HAR | 7.79 | 6.89 | 6.71% | 0.99 | 28 | 1/3 | 2/2 |
+| 20 | Combo Equal | 7.82 | 6.25 | 6.66% | 0.98 | 28 | 7/3 | 5/2 |
+| 20 | HAR | 7.96 | 7.21 | 6.68% | 0.97 | 28 | 0/0 | 0/0 |
+| 20 | LHAR | 8.32 | 7.54 | 6.69% | 0.97 | 28 | 2/5 | 2/5 |
+| 20 | TTM+Log-HAR | 8.33 | 7.67 | 6.91% | 1.04 | 27 | 6/7 | 2/6 |
+| 20 | HAR-RV | 8.93 | 9.14 | 6.72% | 0.98 | 28 | 3/2 | 4/3 |
+| 20 | HAR-X | 9.00 | 8.86 | 6.70% | 0.98 | 28 | 0/5 | 0/6 |
+| 20 | TTM | 10.30 | 11.59 | 7.59% | 1.08 | 27 | 2/11 | 0/12 |
+| 20 | Combo Ridge | 10.43 | 11.36 | 7.21% | 0.98 | 28 | 1/6 | 0/11 |
+| 20 | HAR-GARCH | 11.50 | 11.86 | 6.95% | 0.98 | 28 | 2/14 | 0/13 |
+| 20 | HAR-RANGE | 11.68 | 12.36 | 6.94% | 0.98 | 28 | 2/11 | 1/9 |
 
 ## What performed best
 
-- TTM+Log-HAR had the lowest average rank at 1 session (1.44).
-- TTM+Log-HAR had the lowest average rank at 5 sessions (1.63).
-- TTM+Log-HAR had the lowest average rank at 20 sessions (4.33).
-- EGARCH ranked ahead of HAR at 1/3 horizons. Significant ticker comparisons at the 5% threshold were 1-session 0/28 wins and 26/28 losses, 5-session 9/28 wins and 10/28 losses, 20-session 7/28 wins and 4/28 losses.
-- GARCH ranked ahead of HAR at 1/3 horizons. Significant ticker comparisons at the 5% threshold were 1-session 0/28 wins and 28/28 losses, 5-session 5/28 wins and 16/28 losses, 20-session 8/28 wins and 5/28 losses.
-- GJR-GARCH ranked ahead of HAR at 1/3 horizons. Significant ticker comparisons at the 5% threshold were 1-session 0/28 wins and 27/28 losses, 5-session 6/28 wins and 15/28 losses, 20-session 7/28 wins and 5/28 losses.
-- HAR-GARCH ranked ahead of HAR at 0/3 horizons. Significant ticker comparisons at the 5% threshold were 1-session 0/28 wins and 17/28 losses, 5-session 2/28 wins and 17/28 losses, 20-session 2/28 wins and 14/28 losses.
-- HAR-X ranked ahead of HAR at 0/3 horizons. Significant ticker comparisons at the 5% threshold were 1-session 0/28 wins and 9/28 losses, 5-session 0/28 wins and 5/28 losses, 20-session 0/28 wins and 6/28 losses.
+- 1 session: the losses disagree. HAR ranks first under MAE (2.96, bias 0.94); HAR-X ranks first under RMSE (4.54, bias 0.95). No single winner is claimed.
+- 5 sessions: HAR ranks first under both MAE (5.68) and RMSE (5.11).
+- 20 sessions: EGARCH ranks first under both MAE (4.79) and RMSE (5.18).
+- No model sits at the floor or cap more than 5% of the time.
 
 ## Adaptive coverage
 
@@ -76,19 +76,19 @@ Adaptive updates use gamma 0.005 after the h-session outcome is observed.
 | Sessions | Selected model type | Tickers | Standard coverage | Adaptive coverage | Unbounded adaptive share |
 |---:|---|---:|---:|---:|---:|
 | 1 | Combination | 28 | 85.0% | 90.0% | 0.2% |
-| 1 | Individual | 28 | 86.0% | 90.1% | 0.1% |
-| 1 | TTM | 27 | 86.6% | 90.0% | 0.1% |
-| 1 | TTM+Log-HAR | 27 | 86.2% | 90.0% | 0.1% |
-| 5 | Combination | 28 | 84.3% | 90.1% | 2.6% |
-| 5 | Individual | 28 | 86.3% | 90.3% | 0.9% |
-| 5 | TTM | 27 | 87.4% | 90.3% | 1.5% |
-| 5 | TTM+Log-HAR | 27 | 87.1% | 90.2% | 1.5% |
-| 20 | Combination | 28 | 83.9% | 89.9% | 14.6% |
-| 20 | Individual | 28 | 84.9% | 90.0% | 11.0% |
-| 20 | TTM | 27 | 86.4% | 90.1% | 9.7% |
-| 20 | TTM+Log-HAR | 27 | 85.7% | 90.1% | 10.0% |
+| 1 | Individual | 28 | 85.3% | 90.1% | 0.1% |
+| 1 | TTM | 27 | 85.0% | 90.0% | 0.3% |
+| 1 | TTM+Log-HAR | 27 | 85.1% | 90.0% | 0.1% |
+| 5 | Combination | 28 | 84.9% | 90.1% | 2.6% |
+| 5 | Individual | 28 | 85.3% | 90.3% | 0.9% |
+| 5 | TTM | 27 | 84.4% | 90.2% | 1.7% |
+| 5 | TTM+Log-HAR | 27 | 85.2% | 90.2% | 1.4% |
+| 20 | Combination | 28 | 82.3% | 89.9% | 14.6% |
+| 20 | Individual | 28 | 83.7% | 90.0% | 10.9% |
+| 20 | TTM | 27 | 79.8% | 89.8% | 11.7% |
+| 20 | TTM+Log-HAR | 27 | 81.9% | 89.9% | 10.6% |
 
-Across selected ticker and horizon pairs, mean coverage changed from 85.1% to 90.1%. 77/168 pairs reached 90% adaptive coverage. Unbounded intervals cover every move and are included in both coverage and mean width.
+Across selected ticker and horizon pairs, mean coverage changed from 84.4% to 90.1%. 78/168 pairs reached 90% adaptive coverage. Unbounded intervals cover every move and are included in both coverage and mean width.
 
 ## Data cleaning
 
@@ -140,11 +140,11 @@ The baseline is the previous Yahoo Adj Close model. Maximum daily moves use reta
 | ABUK.CA | EGARCH | 1.248% → 1.265% | 2.927% → 2.960% | 6.267% → 6.025% |
 | ABUK.CA | GARCH | 1.260% → 1.275% | 2.982% → 3.015% | 6.373% → 6.098% |
 | ABUK.CA | HAR | 1.185% → 1.195% | 2.845% → 2.891% | 6.786% → 6.507% |
-| ABUK.CA | Log-HAR | 1.170% → 1.182% | 2.838% → 2.866% | 6.359% → 6.088% |
-| EAST.CA | EGARCH | 1.422% → 1.315% | 3.141% → 2.745% | 6.086% → 5.355% |
-| EAST.CA | GARCH | 1.485% → 1.323% | 3.401% → 2.755% | 7.310% → 5.397% |
+| ABUK.CA | Log-HAR | 1.464% → 1.480% | 3.296% → 3.840% | 6.427% → 6.106% |
+| EAST.CA | EGARCH | 1.422% → 1.315% | 3.136% → 2.745% | 6.086% → 5.355% |
+| EAST.CA | GARCH | 1.485% → 1.323% | 3.384% → 2.755% | 7.246% → 5.397% |
 | EAST.CA | HAR | 1.326% → 1.267% | 2.886% → 2.721% | 5.894% → 5.533% |
-| EAST.CA | Log-HAR | 1.280% → 1.257% | 2.858% → 2.718% | 5.931% → 5.438% |
+| EAST.CA | Log-HAR | 1.369% → 1.339% | 2.886% → 2.758% | 6.006% → 5.488% |
 
 ## TTM comparison
 
@@ -190,9 +190,6 @@ TTM models were scored where enough forecast and calibration history was availab
 - ALCN.CA — Excluded 243 zero-volume rows since 2013-01-01.
 - SWDY.CA — Excluded 0 invalid dates, 0 duplicate dates, and 3 other invalid price or volume rows.
 - SWDY.CA — Excluded 199 zero-volume rows since 2013-01-01.
-- RMDA.CA — TTM has too few held-out conformal residuals at horizon 1.
-- RMDA.CA — TTM+Log-HAR has too few held-out conformal residuals at horizon 1.
-- RMDA.CA — TTM has too few held-out conformal residuals at horizon 5.
-- RMDA.CA — TTM+Log-HAR has too few held-out conformal residuals at horizon 5.
-- RMDA.CA — TTM has too few held-out conformal residuals at horizon 20.
-- RMDA.CA — TTM+Log-HAR has too few held-out conformal residuals at horizon 20.
+- RMDA.CA — TTM was skipped at horizon 1: too few calibration rows to set its level.
+- RMDA.CA — TTM was skipped at horizon 5: too few calibration rows to set its level.
+- RMDA.CA — TTM was skipped at horizon 20: too few calibration rows to set its level.

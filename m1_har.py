@@ -10,9 +10,9 @@ from clean_prices import OHLC, ROOT, load_clean, read_raw_prices as read_cached_
 from clean_prices import read_tickers, ticker_filename
 from m1_evaluation import (
     adaptive_ranges,
+    asymmetric_offsets,
     best_on_validation,
     combination_points,
-    conformal_radius,
     dm_test,
     summarize_results,
 )
@@ -31,6 +31,10 @@ HARQ_NOTE = (
     "A single daily return to the fourth power simply squares the daily variance proxy."
 )
 LOG_FLOOR = 1e-8
+LOG_TARGET_FLOOR = 1e-4  # smallest move used when taking log(actual) for Log-HAR
+FLOOR_SHARE = 0.10       # point floor: 10% of the trailing 22-session mean move, scaled by sqrt(h)
+CAP_SESSIONS = 1000      # point cap: largest realised h-session move in this many past sessions
+BAND_FLAG = 0.05         # flag a model when more than 5% of its forecasts sit at the floor or cap
 ADAPTIVE_COLUMNS = ["lo_adaptive", "hi_adaptive"]
 CLEANING_TICKERS = ("EAST.CA", "ABUK.CA")
 CLEANING_MODELS = ("HAR", "Log-HAR", "GARCH", "EGARCH")
@@ -41,9 +45,10 @@ COMPARISON_COLUMNS = [
 ]
 FORECAST_COLUMNS = ["date", "horizon", "actual", "point", "lo", "hi"]
 METRIC_COLUMNS = [
-    "ticker", "horizon", "model", "MAE", "RMSE", "coverage_90", "avg_width", "n_test",
-    "dm_stat", "dm_pvalue_vs_har", "coverage_90_adaptive", "avg_width_adaptive",
-    "unbounded_rate_adaptive", "adaptive_role",
+    "ticker", "horizon", "model", "MAE", "RMSE", "bias", "coverage_90", "avg_width", "n_test",
+    "dm_stat", "dm_pvalue_vs_har", "dm_stat_mse", "dm_pvalue_mse_vs_har",
+    "floor_share", "cap_share", "lo_zero_share",
+    "coverage_90_adaptive", "avg_width_adaptive", "unbounded_rate_adaptive", "adaptive_role",
 ]
 
 
@@ -200,6 +205,45 @@ def regression_points(fit: pd.DataFrame, inputs: pd.DataFrame, columns: list) ->
     return pd.Series(point, index=inputs.index)
 
 
+def log_har_points(fit: pd.DataFrame, inputs: pd.DataFrame, columns: list, horizon: int) -> pd.Series:
+    """Log-HAR as in Corsi (2009) and Brini (2026): model log(move), then retransform.
+
+    OLS of log(actual) on the log HAR averages. Retransformation uses Duan's
+    smearing factor, mean(exp(residual)), from the fit rows. Brini's exp(s^2/2)
+    assumes Gaussian log residuals; log absolute returns are strongly
+    left-skewed, so exp(s^2/2) would misstate the level.
+    """
+    training = fit[[*columns, "actual"]].dropna()
+    if len(training) < len(columns) + 1:
+        return pd.Series(np.nan, index=inputs.index)
+    floor = LOG_TARGET_FLOOR * sqrt(horizon)
+    target = np.log(training["actual"].clip(lower=floor).to_numpy())
+    design = np.column_stack((np.ones(len(training)), training[columns].to_numpy()))
+    coefficients = np.linalg.lstsq(design, target, rcond=None)[0]
+    smearing = np.exp(target - design @ coefficients).mean()
+    log_point = coefficients[0] + inputs[columns].to_numpy() @ coefficients[1:]
+    return pd.Series(np.exp(log_point) * smearing, index=inputs.index)
+
+
+def forecast_band(features: pd.DataFrame, log_price: pd.Series, horizon: int) -> pd.DataFrame:
+    """Causal floor and cap for every point forecast made at each origin.
+
+    floor = 10% of the trailing 22-session mean |daily return| times sqrt(h).
+    cap = largest realised h-session move over the past 1,000 sessions, all of
+    which have ended by the origin. Both use data up to the origin only.
+    """
+    past_move = log_price.sub(log_price.shift(horizon)).abs()
+    cap = past_move.rolling(CAP_SESSIONS, min_periods=250).max()
+    floor = FLOOR_SHARE * features[22] * sqrt(horizon)
+    return pd.DataFrame({"floor": floor, "cap": cap}).reindex(features.index)
+
+
+def apply_band(points: pd.DataFrame, band: pd.DataFrame) -> pd.DataFrame:
+    floor = band["floor"].reindex(points.index)
+    cap = np.maximum(band["cap"].reindex(points.index), floor)
+    return points.clip(lower=floor, upper=cap, axis=0)
+
+
 def calibrated_combinations(
     individual: pd.DataFrame, calibration: pd.DataFrame, issues: list[str],
 ) -> tuple[pd.DataFrame, pd.Index, str | None, str | None]:
@@ -231,16 +275,23 @@ def forecast_metrics(
 ) -> dict:
     actual, point = backtest["actual"], backtest["point"]
     errors = (actual - point).abs()
-    statistic = pvalue = np.nan
+    statistic = pvalue = mse_statistic = mse_pvalue = np.nan
     if model != "HAR":
         baseline_errors = (actual - har.reindex(backtest.index)).abs()
         statistic, pvalue = dm_test((errors - baseline_errors).dropna().to_numpy(), horizon)
+        squared = (errors.pow(2) - baseline_errors.pow(2)).dropna().to_numpy()
+        mse_statistic, mse_pvalue = dm_test(squared, horizon)
+    tolerance = 1e-12
     row = {
         "ticker": ticker, "horizon": horizon, "model": model, "MAE": errors.mean(),
-        "RMSE": np.sqrt(errors.pow(2).mean()),
+        "RMSE": np.sqrt(errors.pow(2).mean()), "bias": point.mean() / actual.mean(),
         "coverage_90": actual.between(backtest["lo"], backtest["hi"]).mean(),
         "avg_width": (backtest["hi"] - backtest["lo"]).mean(), "n_test": len(backtest),
         "dm_stat": statistic, "dm_pvalue_vs_har": pvalue,
+        "dm_stat_mse": mse_statistic, "dm_pvalue_mse_vs_har": mse_pvalue,
+        "floor_share": point.le(backtest["floor"] * (1 + tolerance)).mean(),
+        "cap_share": point.ge(backtest["cap"] * (1 - tolerance)).mean(),
+        "lo_zero_share": backtest["lo"].le(0).mean(),
         "adaptive_role": adaptive_role,
     }
     if adaptive_role:
@@ -294,6 +345,7 @@ def evaluate_ticker(
         inputs = pd.concat([calibration, timeline])
         points = pd.DataFrame({name: regression_points(fit, inputs, cols)
                                for name, cols in designs.items()})
+        points["Log-HAR"] = log_har_points(fit, inputs, designs["Log-HAR"], horizon)
         points["Naive"] = inputs[22] * sqrt(horizon)
         for name, series in garch.items():
             points[name] = series[horizon].reindex(inputs.index)
@@ -303,6 +355,8 @@ def evaluate_ticker(
                 fit.join(vol), inputs.join(vol), [*designs["HAR-X"], "garch_vol"],
             )
 
+        band = forecast_band(features, log_price, horizon)
+        points = apply_band(points, band)
         cal_points = points.reindex(calibration.index)
         unavailable = cal_points.count().loc[lambda counts: counts.lt(9)].index
         issues.extend(f"{name} has fewer than nine calibration predictions at horizon {horizon}."
@@ -313,25 +367,34 @@ def evaluate_ticker(
         if best_combo is not None:
             best_combinations[horizon] = best_combo
         if not ttm.empty:
-            points["TTM"] = ttm[horizon].reindex(inputs.index)
-            if "Log-HAR" in points:
-                points["TTM+Log-HAR"] = (points["TTM"] + points["Log-HAR"]) / 2
+            raw_ttm = ttm[horizon].reindex(inputs.index)
+            # TTM returns exp(forecast of log|r|), a geometric-mean level well below
+            # the mean move. Rescale it to the mean level using calibration rows only.
+            paired = calibration[["actual"]].join(raw_ttm.rename("ttm")).dropna()
+            if len(paired) >= 9 and paired["ttm"].mean() > 0:
+                points["TTM"] = raw_ttm * (paired["actual"].mean() / paired["ttm"].mean())
+                if "Log-HAR" in points:
+                    points["TTM+Log-HAR"] = (points["TTM"] + points["Log-HAR"]) / 2
+            else:
+                issues.append(f"TTM was skipped at horizon {horizon}: too few calibration rows to set its level.")
+        points = apply_band(points, band)
 
         for name in points:
             learned_combo = name.startswith(("Combo Inv-MSE", "Combo Ridge"))
             dates = conformal_dates if learned_combo else calibration.index
-            scores = (points.loc[dates, name] - calibration.loc[dates, "actual"]).abs().dropna()
-            if len(scores) < 9:
+            signed = (calibration.loc[dates, "actual"] - points.loc[dates, name]).dropna()
+            scores = signed.abs()
+            if len(signed) < 19:
                 issues.append(f"{name} has too few held-out conformal residuals at horizon {horizon}.")
                 if best_combinations.get(horizon) == name:
                     best_combinations.pop(horizon)
                 continue
 
-            radius = conformal_radius(scores.to_numpy())
+            low_offset, high_offset = asymmetric_offsets(signed.to_numpy())
             forecasts = timeline[["actual", "target_date"]].join(points[name].rename("point"))
-            forecasts = forecasts.dropna(subset=["point"])
-            forecasts["lo"] = (forecasts["point"] - radius).clip(lower=0)
-            forecasts["hi"] = forecasts["point"] + radius
+            forecasts = forecasts.dropna(subset=["point"]).join(band)
+            forecasts["lo"] = (forecasts["point"] + low_offset).clip(lower=0)
+            forecasts["hi"] = forecasts["point"] + high_offset
             forecasts["horizon"] = horizon
             forecasts["model"] = name
             forecasts["lo_adaptive"] = forecasts["hi_adaptive"] = np.nan
@@ -407,42 +470,59 @@ def write_summary(
         "# M1 results",
         "",
         "The backtest forecasts absolute cleaned-close log returns for 1, 5, and 20 retained sessions.",
-        "Average MAE rank gives each ticker equal weight within a horizon. Rank 1 is best.",
-        "Diebold–Mariano counts use paired absolute errors, a two-sided 5% threshold, and "
-        "Newey–West variance with h−1 lags. The p-values are unadjusted for multiple comparisons.",
+        "Models are ranked per ticker under two losses. MAE is minimised by the median move and RMSE "
+        "by the mean move, so a forecast that sits low can win on MAE and lose on RMSE. Rank 1 is best.",
+        "Diebold–Mariano counts compare each model with HAR on absolute and on squared errors, with a "
+        "two-sided 5% threshold and Newey–West variance with h−1 lags. The p-values are unadjusted "
+        "for multiple comparisons. Bias is mean forecast divided by mean actual move (1.00 = right level).",
+        "",
+        "Every point forecast is kept between a causal floor (10% of the trailing 22-session mean move, "
+        "times sqrt(h)) and cap (largest h-session move in the past 1,000 sessions). Floor and cap "
+        "shares above 5% are flagged below.",
+        "",
+        "> **TTM caveat.** TTM r2 is pretrained by IBM on public time series and its pretraining data may "
+        "overlap the 2022+ test years (Brini 2026 uses a 2024-01-01 contamination split), so its test "
+        "scores may be flattered. TTM reads 512 sessions of context, and its level is rescaled on "
+        "pre-2022 calibration rows because it forecasts log moves.",
         "",
         "## Model rankings",
         "",
-        "| Sessions | Model | Avg. MAE rank | Mean MAE | Tickers | Significant wins vs HAR | Significant losses vs HAR |",
-        "|---:|---|---:|---:|---:|---:|---:|",
+        "| Sessions | Model | Avg. MAE rank | Avg. RMSE rank | Mean MAE | Bias | Tickers | "
+        "DM wins/losses vs HAR (abs) | DM wins/losses vs HAR (squared) |",
+        "|---:|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in summary.itertuples(index=False):
         lines.append(
-            f"| {row.horizon} | {row.model} | {row.avg_mae_rank:.2f} | {row.mean_MAE:.2%} | "
-            f"{row.n_tickers} | {row.significant_wins_vs_har} | {row.significant_losses_vs_har} |"
+            f"| {row.horizon} | {row.model} | {row.avg_mae_rank:.2f} | {row.avg_rmse_rank:.2f} | "
+            f"{row.mean_MAE:.2%} | {row.mean_bias:.2f} | {row.n_tickers} | "
+            f"{row.significant_wins_vs_har}/{row.significant_losses_vs_har} | "
+            f"{row.significant_wins_mse_vs_har}/{row.significant_losses_mse_vs_har} |"
         )
     lines.extend(["", "## What performed best", ""])
     for horizon, rows in summary.groupby("horizon"):
-        rank = rows["avg_mae_rank"].min()
-        leaders = rows.loc[rows["avg_mae_rank"].eq(rank), "model"].tolist()
         sessions = "session" if horizon == 1 else "sessions"
-        if len(leaders) > 1:
-            lines.append(f"- {' and '.join(leaders)} tied for the lowest average rank at {horizon} {sessions} ({rank:.2f}).")
+        best_mae = rows.loc[rows["avg_mae_rank"].idxmin()]
+        best_rmse = rows.loc[rows["avg_rmse_rank"].idxmin()]
+        if best_mae["model"] == best_rmse["model"]:
+            lines.append(
+                f"- {horizon} {sessions}: {best_mae['model']} ranks first under both MAE "
+                f"({best_mae['avg_mae_rank']:.2f}) and RMSE ({best_rmse['avg_rmse_rank']:.2f})."
+            )
         else:
-            lines.append(f"- {leaders[0]} had the lowest average rank at {horizon} {sessions} ({rank:.2f}).")
-    head_to_head = summary.loc[summary["model"].isin(["HAR-X", *GARCH_MODELS, "HAR-GARCH"])]
-    har_rank = summary.loc[summary["model"].eq("HAR")].set_index("horizon")["avg_mae_rank"]
-    for model, group in head_to_head.groupby("model"):
-        ranked_better = group["avg_mae_rank"].lt(group["horizon"].map(har_rank)).sum()
-        detail = ", ".join(
-            f"{row.horizon}-session {row.significant_wins_vs_har}/{row.n_tickers} wins "
-            f"and {row.significant_losses_vs_har}/{row.n_tickers} losses"
-            for row in group.itertuples(index=False)
-        )
+            lines.append(
+                f"- {horizon} {sessions}: the losses disagree. {best_mae['model']} ranks first under MAE "
+                f"({best_mae['avg_mae_rank']:.2f}, bias {best_mae['mean_bias']:.2f}); {best_rmse['model']} "
+                f"ranks first under RMSE ({best_rmse['avg_rmse_rank']:.2f}, bias {best_rmse['mean_bias']:.2f}). "
+                "No single winner is claimed."
+            )
+    flagged = summary.loc[summary["mean_floor_share"].gt(BAND_FLAG) | summary["mean_cap_share"].gt(BAND_FLAG)]
+    for row in flagged.itertuples(index=False):
         lines.append(
-            f"- {model} ranked ahead of HAR at {ranked_better}/{len(group)} horizons. "
-            f"Significant ticker comparisons at the 5% threshold were {detail}."
+            f"- Flag: {row.model} at {row.horizon} sessions sits at the floor {row.mean_floor_share:.1%} "
+            f"and at the cap {row.mean_cap_share:.1%} of the time."
         )
+    if flagged.empty and not summary.empty:
+        lines.append("- No model sits at the floor or cap more than 5% of the time.")
     missing_garch = set(GARCH_MODELS).difference(metrics["model"])
     if missing_garch:
         lines.append(f"- No test comparison is available for {', '.join(sorted(missing_garch))}.")
@@ -558,6 +638,10 @@ def main() -> int:
     market = market_volatility(watchlist)
     tables = []
     current = {}
+    listed = {f"forecasts_{ticker_filename(ticker)}.csv" for ticker in read_tickers()}
+    for stale in RESULTS.glob("forecasts_*.csv"):
+        if stale.name not in listed:
+            stale.unlink()
     for ticker in read_tickers():
         filename = RESULTS / f"forecasts_{ticker_filename(ticker)}.csv"
         if ticker not in watchlist:
