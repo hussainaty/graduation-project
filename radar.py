@@ -115,7 +115,8 @@ def replay() -> None:
     backtest = load_backtest()
     h1 = backtest.loc[backtest["horizon"].eq(1)].dropna(subset=["actual"]).copy()
     big = h1["actual"].quantile(0.95)
-    market = h1.groupby("date")["actual"].mean()
+    counts = h1.groupby("date")["actual"].size()
+    market = h1.groupby("date")["actual"].mean().loc[counts >= 20]     # skip half-empty holiday sessions
     st.write("Pick any day since 2022. The table shows what the model said **at that day's close**, "
              "and what actually happened in the next session. The model never saw these days in training.")
     stormiest = market.nlargest(8).index
@@ -157,17 +158,20 @@ def track_record() -> None:
     import streamlit as st
 
     st.subheader("1. Live forecasts (published before the outcome)")
-    scored = score_ledger(load_ledger(), load_backtest())
-    if scored.empty:
-        st.info("The live ledger starts with the first daily run after 13 Dec 2026.")
+    ledger = load_ledger()
+    scored = score_ledger(ledger, load_backtest())
+    if ledger.empty:
+        st.info("The live ledger starts with the first daily GitHub run after this code is pushed.")
     else:
         done = scored.dropna(subset=["actual"])
-        a, b, c = st.columns(3)
-        a.metric("Forecasts published", f"{len(scored):,}")
-        b.metric("Outcomes known so far", f"{len(done):,}")
-        c.metric("Inside adaptive 90% range", f"{done['inside_adaptive'].mean():.0%}" if len(done) else "pending")
-        st.caption(f"Ledger started {scored['origin'].min():%d %b %Y}. Too short for statistics yet; "
-                   "it grows by 84 forecasts (28 stocks x 3 horizons) every trading day.")
+        a, b, c, d = st.columns(4)
+        a.metric("Forecasts published", f"{len(ledger):,}")
+        b.metric("Issued before their outcome", f"{len(scored):,}")
+        c.metric("Outcomes known so far", f"{len(done):,}")
+        d.metric("Inside adaptive 90% range", f"{done['inside_adaptive'].mean():.0%}" if len(done) else "pending")
+        st.caption(f"Ledger started {ledger['origin'].min():%d %b %Y}. Only forecasts issued before their session "
+                   "closed are scored. Free Yahoo data for EGX arrives about a day late, so many rows are late; "
+                   "a timely data feed would fix that.")
 
     st.subheader("2. Held-out test, 2 Jan 2022 to today (pre-registered tests)")
     if not PROOF.exists():

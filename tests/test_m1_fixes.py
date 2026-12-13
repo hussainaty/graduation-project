@@ -81,3 +81,6 @@ def test_on_time_rule():
     assert on_time(thursday, pd.Timestamp("2026-12-12T20:00Z"))
     assert not on_time(thursday, pd.Timestamp("2026-12-13T13:00Z"))   # after Sunday close
     assert not on_time(pd.Timestamp("2026-12-09"), pd.Timestamp("2026-12-13T05:32Z"))
+    summer = pd.Timestamp("2026-07-01")                # Wednesday; Thursday close is 11:30 UTC in summer
+    assert on_time(summer, pd.Timestamp("2026-07-02T11:00Z"))
+    assert not on_time(summer, pd.Timestamp("2026-07-02T12:00Z"))

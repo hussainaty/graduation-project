@@ -637,7 +637,7 @@ def write_summary(
 LEDGER = RESULTS / "live" / "ledger.csv"
 LEDGER_COLUMNS = ["issued_utc", "ticker", "origin", "horizon", "model", "point", "lo", "hi",
                   "lo_adaptive", "hi_adaptive", "on_time"]
-EGX_CLOSE_UTC = pd.Timedelta(hours=12, minutes=30)   # 14:30 Cairo
+EGX_CLOSE_LOCAL = pd.Timedelta(hours=14, minutes=30)   # 14:30 Cairo (11:30 or 12:30 UTC with summer time)
 
 
 def next_egx_session(origin: pd.Timestamp) -> pd.Timestamp:
@@ -650,7 +650,8 @@ def next_egx_session(origin: pd.Timestamp) -> pd.Timestamp:
 
 def on_time(origin: pd.Timestamp, issued: pd.Timestamp) -> bool:
     """True only if the forecast was issued before the next session's close (its first outcome)."""
-    return issued.tz_convert(None) < next_egx_session(origin) + EGX_CLOSE_UTC
+    close = (next_egx_session(origin) + EGX_CLOSE_LOCAL).tz_localize("Africa/Cairo")
+    return issued < close
 
 
 def append_ledger(published: list[pd.DataFrame], ledger: Path = LEDGER) -> pd.DataFrame:

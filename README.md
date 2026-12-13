@@ -83,6 +83,9 @@ Existing rows are never changed. The daily GitHub Actions commit time-stamps eve
 can check that a forecast was public before its outcome. Late rows (for example, a run on stale
 prices) are kept but excluded from scoring.
 
+Yahoo publishes EGX daily bars about 20 to 43 hours after the close, so many runs are late. Extra
+pre-open and mid-session runs in the workflow raise the share of on-time rows.
+
 ## Usefulness tests (proof/)
 
 `proof/PREREGISTRATION.md` lists six pass/fail tests, written before they were run, plus every

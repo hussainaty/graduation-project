@@ -2,7 +2,11 @@ name: Collect EGX prices and refresh M1
 
 "on":
   schedule:
+    # Yahoo posts EGX daily bars roughly a day late, and GitHub delays busy cron slots.
+    # Extra pre-open (08:00 UTC) and mid-session runs raise the share of on-time ledger forecasts.
     - cron: "0 15 * * 0-4"
+    - cron: "17 5 * * 0-4"
+    - cron: "43 9 * * 0-4"
   workflow_dispatch:
 
 permissions:

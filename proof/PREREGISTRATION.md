@@ -67,3 +67,10 @@ reported as a count and as coverage. The sample is too short for any significanc
    13 Dec 2026. T6 is scored from that file as outcomes arrive.
 4. **T5 data access.** The GDELT API returned HTTP 429 (rate limit) for most requests. Any tickers
    missing from the news data are listed in `results/t5_news.csv`.
+5. **T1 and T2 were explored before this file existed.** An earlier quick script had already
+   computed the storm lift (about 2x) and the near-tie with the 22-day average before these rules
+   were written. The T2 threshold of 1.5 was therefore set knowing the rough answer. Only T3 to T6
+   were set blind.
+6. **Live ledger timing.** Yahoo posts EGX daily bars about 20 to 43 hours after the close, and GitHub
+   delays scheduled runs. A ledger row counts as live only if it was issued before its next session
+   closed (14:30 Cairo, summer time included). Late rows are kept, flagged and excluded from scoring.
