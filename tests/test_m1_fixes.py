@@ -56,3 +56,28 @@ def test_asymmetric_offsets_cover_about_90_percent():
     coverage = ((fresh >= low) & (fresh <= high)).mean()
     assert 0.88 < coverage < 0.92
     assert low < 0 < high
+
+
+def test_ledger_is_append_only(tmp_path):
+    import pandas as pd
+    from m1_har import append_ledger
+    ledger = tmp_path / "ledger.csv"
+    day1 = pd.DataFrame({"date": ["2026-12-10"], "horizon": [1], "actual": [float("nan")], "point": [0.01],
+                         "lo": [0.0], "hi": [0.03], "model": ["HAR"], "lo_adaptive": [0.0], "hi_adaptive": [0.04],
+                         "ticker": ["COMI.CA"]})
+    append_ledger([day1], ledger)
+    first = pd.read_csv(ledger)
+    changed = day1.assign(point=[0.99])                       # same key re-issued later: must be ignored
+    realised = day1.assign(date=["2026-12-09"], actual=[0.02])  # already-known outcome: never published
+    append_ledger([changed, realised], ledger)
+    after = pd.read_csv(ledger)
+    assert len(after) == 1 and after["point"].iloc[0] == first["point"].iloc[0] == 0.01
+
+
+def test_on_time_rule():
+    import pandas as pd
+    from m1_har import on_time
+    thursday = pd.Timestamp("2026-12-10")            # next EGX session: Sunday 13 Dec
+    assert on_time(thursday, pd.Timestamp("2026-12-12T20:00Z"))
+    assert not on_time(thursday, pd.Timestamp("2026-12-13T13:00Z"))   # after Sunday close
+    assert not on_time(pd.Timestamp("2026-12-09"), pd.Timestamp("2026-12-13T05:32Z"))

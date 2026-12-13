@@ -1,0 +1,2 @@
+test,events,rows,mean_ratio_event,mean_ratio_other,ratio_of_ratios,p_value,share_above_top_event,share_above_top_other,plausible_events,mse_har_on_events,mse_with_yield,share_improved,wilcoxon_p
+T4 ex-dividend session,94,32505,2.810768673681495,1.0822237443029472,2.5972158608402105,0.0004997501249375312,0.32978723404255317,0.07262966276881305,92,0.001694984492215871,0.0009184644348423805,0.4891304347826087,0.1855280530484209

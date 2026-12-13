@@ -52,17 +52,14 @@ def test_chart(forecasts: pd.DataFrame, adaptive: bool = False) -> go.Figure:
     return fig
 
 
-def main() -> None:
+def stock_detail() -> None:
     import plotly.express as px
     import streamlit as st
-
-    st.set_page_config(page_title="EGX Risk Radar", layout="wide")
-    st.title("EGX Risk Radar")
-    st.caption("Research demo, not investment advice")
 
     listed = st.sidebar.selectbox("Ticker from watchlist", read_tickers(), index=0)
     custom = st.sidebar.text_input("Or enter a Yahoo Finance ticker", placeholder="XXXX.CA")
     refresh = st.sidebar.checkbox("Download latest Yahoo prices")
+    with_ttm = st.sidebar.checkbox("Include IBM TTM (slow, needs ~2 GB RAM)", value=False)
     ticker = custom.strip().upper() or listed
     if not ticker:
         st.info("Enter a Yahoo Finance ticker to view forecasts.")
@@ -110,7 +107,7 @@ def main() -> None:
         st.warning(f"{ticker} has no usable price history since 2013.")
         return
     evaluate = st.cache_data(ttl=300, show_spinner="Fitting forecast models…")(evaluate_ticker)
-    evaluation = evaluate(ticker, prices)
+    evaluation = evaluate(ticker, prices, include_ttm=with_ttm)
 
     horizon = st.sidebar.selectbox("Test horizon (trading sessions)", HORIZONS)
     horizon_metrics = evaluation.metrics.loc[evaluation.metrics["horizon"].eq(horizon)]
@@ -189,6 +186,25 @@ def main() -> None:
     ]
     st.plotly_chart(test_chart(forecasts, adaptive=show_adaptive), width="stretch")
     st.caption("The nominal coverage target is 90%. Coverage can vary as market conditions change.")
+
+
+def main() -> None:
+    import streamlit as st
+
+    from radar import market_radar, replay, track_record
+
+    st.set_page_config(page_title="EGX Risk Radar", layout="wide")
+    st.title("EGX Risk Radar")
+    st.caption("Daily risk forecasts for EGX30 stocks · research demo, not investment advice")
+    tabs = st.tabs(["Today's radar", "Replay a past day", "Track record & proof", "Stock detail"])
+    with tabs[0]:
+        market_radar()
+    with tabs[1]:
+        replay()
+    with tabs[2]:
+        track_record()
+    with tabs[3]:
+        stock_detail()
 
 
 if __name__ == "__main__":

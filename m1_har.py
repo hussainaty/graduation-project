@@ -405,6 +405,8 @@ def evaluate_ticker(
                 role = "Individual"
             elif name in TTM_MODELS:
                 role = name
+            elif name == "HAR":
+                role = "HAR (published)"
             if role is not None:
                 forecasts["lo_adaptive"], forecasts["hi_adaptive"] = adaptive_ranges(forecasts, scores.to_numpy())
 
@@ -632,11 +634,56 @@ def write_summary(
     (RESULTS / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+LEDGER = RESULTS / "live" / "ledger.csv"
+LEDGER_COLUMNS = ["issued_utc", "ticker", "origin", "horizon", "model", "point", "lo", "hi",
+                  "lo_adaptive", "hi_adaptive", "on_time"]
+EGX_CLOSE_UTC = pd.Timedelta(hours=12, minutes=30)   # 14:30 Cairo
+
+
+def next_egx_session(origin: pd.Timestamp) -> pd.Timestamp:
+    """Next Sunday-Thursday after origin (holidays ignored, which only makes on_time stricter)."""
+    day = origin + pd.Timedelta(days=1)
+    while day.dayofweek in (4, 5):       # Friday, Saturday
+        day += pd.Timedelta(days=1)
+    return day
+
+
+def on_time(origin: pd.Timestamp, issued: pd.Timestamp) -> bool:
+    """True only if the forecast was issued before the next session's close (its first outcome)."""
+    return issued.tz_convert(None) < next_egx_session(origin) + EGX_CLOSE_UTC
+
+
+def append_ledger(published: list[pd.DataFrame], ledger: Path = LEDGER) -> pd.DataFrame:
+    """Append today's forward forecasts (outcome not yet known). Existing rows are never changed.
+
+    Git history time-stamps every append, so anyone can check a forecast was public before its outcome.
+    """
+    frames = [frame for frame in published if not frame.empty]
+    old = pd.read_csv(ledger, parse_dates=["origin"]) if ledger.exists() else pd.DataFrame(columns=LEDGER_COLUMNS)
+    if not frames:
+        return old
+    new = pd.concat(frames, ignore_index=True)
+    new = new.loc[new["actual"].isna()].rename(columns={"date": "origin"})
+    new["origin"] = pd.to_datetime(new["origin"])
+    issued = pd.Timestamp.now(tz="UTC")
+    new["issued_utc"] = issued.strftime("%Y-%m-%dT%H:%M:%SZ")
+    new["on_time"] = [on_time(origin, issued) for origin in new["origin"]]
+    new = new[LEDGER_COLUMNS]
+    if not old.empty:
+        seen = old.set_index(["ticker", "origin", "horizon"]).index
+        new = new.loc[~new.set_index(["ticker", "origin", "horizon"]).index.isin(seen)]
+    combined = pd.concat([old, new], ignore_index=True) if not old.empty else new
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    combined.to_csv(ledger, index=False, date_format="%Y-%m-%d")
+    return combined
+
+
 def main() -> int:
     RESULTS.mkdir(exist_ok=True)
     watchlist, issues = load_watchlist()
     market = market_volatility(watchlist)
     tables = []
+    published = []
     current = {}
     listed = {f"forecasts_{ticker_filename(ticker)}.csv" for ticker in read_tickers()}
     for stale in RESULTS.glob("forecasts_*.csv"):
@@ -657,9 +704,11 @@ def main() -> int:
             shared = note.startswith(("arch is unavailable", "TTM and TTM+Log-HAR were skipped because tsfm_public",
                                       "TTM and TTM+Log-HAR were skipped because the checkpoint could not load"))
             issues.append(note if shared else f"{ticker}: {note}")
-        har = evaluation.test.loc[evaluation.test["model"].eq("HAR"), FORECAST_COLUMNS]
+        har = evaluation.test.loc[evaluation.test["model"].eq("HAR"), [*FORECAST_COLUMNS, *ADAPTIVE_COLUMNS]]
         har.to_csv(filename, index=False)
+        published.append(evaluation.latest.loc[evaluation.latest["model"].eq("HAR")].assign(ticker=ticker))
 
+    append_ledger(published)
     metrics = pd.concat(tables, ignore_index=True) if tables else pd.DataFrame(columns=METRIC_COLUMNS)
     summary = summarize_results(metrics)
     metrics.to_csv(RESULTS / "m1_results.csv", index=False)

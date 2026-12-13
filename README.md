@@ -69,7 +69,49 @@ Install the IBM toolkit from its Git source with `python -m pip install git+http
 - Learned blend weights use the first half of calibration, with a target-date purge before the second half. The remaining residuals set those blends' conformal radii. Predefined models use the full calibration window. An early chronological validation split picks the individual model and combination for adaptive evaluation by ticker and horizon. Candidate blend weights are fitted before that validation split. The app defaults to the pre-test selection for its chosen horizon.
 - Split conformal ranges use the finite-sample order statistic of absolute calibration residuals, with a zero lower bound for nonempty ranges. Adaptive conformal inference updates alpha with step size 0.005 using the original issued interval when its outcome becomes available after h sessions. It can yield unbounded or empty ranges. Test coverage counts those outcomes and the dashboard discloses unbounded frequency. [Gibbs and Candès (2021)](https://papers.neurips.cc/paper_files/paper/2021/file/0d441de75945e5acbc865406fc9a2559-Paper.pdf)
 - The [Diebold–Mariano test](https://doi.org/10.1080/07350015.1995.10524599) compares paired absolute errors to HAR using a two-sided normal p-value and Newey–West variance with h−1 lags. Negative statistics favor the candidate. Significance counts use unadjusted p-values below 0.05.
-- `results/m1_results.csv` contains per-ticker model metrics, DM statistics and p-values, and adaptive coverage where evaluated. `results/m1_summary.csv` holds the per-horizon average MAE and RMSE ranks, bias, floor/cap shares and significant win counts under both losses. `results/forecasts_<ticker>.csv` retains the original six-column standard HAR backtest by forecast origin. CSV returns and widths are decimals, and the app displays absolute log returns as percentages. `results/README.md` summarizes the run and unavailable models.
+- `results/m1_results.csv` contains per-ticker model metrics, DM statistics and p-values, and adaptive coverage where evaluated. `results/m1_summary.csv` holds the per-horizon average MAE and RMSE ranks, bias, floor/cap shares and significant win counts under both losses. `results/forecasts_<ticker>.csv` holds the HAR backtest by forecast origin, with standard (`lo`, `hi`) and adaptive (`lo_adaptive`, `hi_adaptive`) ranges. CSV returns and widths are decimals, and the app displays absolute log returns as percentages. `results/README.md` summarizes the run and unavailable models.
+
+## Live forecast ledger
+
+Each run appends the published HAR forecasts whose outcome is still unknown to `results/live/ledger.csv`:
+- one row per stock and horizon;
+- the issue time in UTC;
+- an `on_time` flag: true only if the forecast was issued before its next EGX session closed
+  (14:30 Cairo, Sunday to Thursday).
+
+Existing rows are never changed. The daily GitHub Actions commit time-stamps every new row, so anyone
+can check that a forecast was public before its outcome. Late rows (for example, a run on stale
+prices) are kept but excluded from scoring.
+
+## Usefulness tests (proof/)
+
+`proof/PREREGISTRATION.md` lists six pass/fail tests, written before they were run, plus every
+amendment made afterwards. To produce `proof/results/*.csv`, run:
+
+```
+python -m proof.m1_proof
+```
+
+The tests:
+- HAR against simple rules (Diebold-Mariano);
+- storm-flag lift, with a day-bootstrap confidence interval;
+- range coverage;
+- ex-dividend sessions;
+- news (GDELT counts, optional `--gdelt DIR`);
+- the live ledger.
+
+They report risk only. They make no return claims.
+
+## Demo app
+
+`streamlit run app.py` has four tabs:
+- **Today's radar:** all stocks ranked by next-session risk, with storm flags. Reads the ledger.
+- **Replay a past day:** what was flagged against what happened next.
+- **Track record & proof:** the live ledger and the `proof/` results.
+- **Stock detail:** the per-stock model view.
+
+The first three tabs read committed files only, so they work offline. TTM in Stock detail is opt-in,
+because it needs about 2 GB of RAM.
 
 ## Push to GitHub and enable Actions
 
