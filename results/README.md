@@ -13,7 +13,7 @@ Every point forecast is kept between a causal floor (10% of the trailing 22-sess
 | Sessions | Model | Avg. MAE rank | Avg. RMSE rank | Mean MAE | Bias | Tickers | DM wins/losses vs HAR (abs) | DM wins/losses vs HAR (squared) |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
 | 1 | HAR | 3.00 | 5.00 | 1.32% | 0.94 | 28 | 0/0 | 0/0 |
-| 1 | LHAR | 3.39 | 5.00 | 1.32% | 0.94 | 28 | 0/3 | 0/2 |
+| 1 | LHAR | 3.36 | 5.00 | 1.32% | 0.94 | 28 | 0/3 | 0/2 |
 | 1 | HAR-X | 4.71 | 4.50 | 1.32% | 0.95 | 28 | 0/8 | 1/1 |
 | 1 | HAR-RV | 5.64 | 10.04 | 1.33% | 0.93 | 28 | 2/9 | 0/9 |
 | 1 | Combo Ridge | 6.29 | 10.18 | 1.34% | 0.91 | 28 | 5/11 | 0/13 |
@@ -23,7 +23,7 @@ Every point forecast is kept between a causal floor (10% of the trailing 22-sess
 | 1 | Log-HAR | 8.79 | 8.21 | 1.43% | 1.09 | 28 | 1/16 | 5/12 |
 | 1 | HAR-RANGE | 9.93 | 12.93 | 1.37% | 0.99 | 28 | 0/18 | 0/17 |
 | 1 | Naive | 10.57 | 8.86 | 1.36% | 1.00 | 28 | 0/21 | 0/9 |
-| 1 | EGARCH | 11.11 | 7.00 | 1.38% | 1.06 | 28 | 0/26 | 0/6 |
+| 1 | EGARCH | 11.14 | 7.00 | 1.38% | 1.06 | 28 | 0/26 | 0/6 |
 | 1 | TTM+Log-HAR | 11.33 | 12.44 | 1.42% | 1.04 | 27 | 0/23 | 0/20 |
 | 1 | GJR-GARCH | 12.54 | 9.11 | 1.40% | 1.08 | 28 | 0/27 | 2/10 |
 | 1 | GARCH | 13.04 | 9.04 | 1.40% | 1.08 | 28 | 0/28 | 0/12 |
